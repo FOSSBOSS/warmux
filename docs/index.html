@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Warmux</title>
+<link rel="icon" href="icon.png">
+<style>
+  [hidden] { display: none !important; }
+  html { color-scheme: dark; }
+  html, body { margin: 0; height: 100%; background: #14202e; color: #f2f5f8; font: 16px/1.5 system-ui, sans-serif; }
+  body { display: flex; flex-direction: column; overflow: hidden; }
+  #stage { flex: 1; min-height: 0; position: relative; display: flex; align-items: center; justify-content: center; }
+  #stage:fullscreen { background: #000; }
+  canvas { display: block; outline: none; background: #000; width: var(--w, 0) !important; height: var(--h, 0) !important; cursor: none; }
+  #cover { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center;
+           gap: 18px; padding: 24px; text-align: center; background: #14202e; overflow: auto; }
+  #cover[hidden] { display: none; }
+  h1 { margin: 0; font-size: 44px; line-height: 1.1; }
+  progress { width: min(360px, 80vw); height: 14px; accent-color: #ffa51f; }
+  button { font: inherit; color: inherit; background: #29405a; border: 0; border-radius: 6px; padding: 6px 14px; cursor: pointer; }
+  button:hover { background: #365474; }
+  button:focus-visible, a:focus-visible { outline: 2px solid #ffa51f; outline-offset: 2px; }
+  #play, #again { background: #ffa51f; color: #14202e; font-weight: 700; font-size: 20px; padding: 10px 40px; }
+  #play:hover, #again:hover { background: #ffb94d; }
+  dl { display: grid; grid-template-columns: auto auto; gap: 2px 18px; margin: 0; text-align: left; font-size: 15px; }
+  dt { font-weight: 600; } dd { margin: 0; color: #c3cfdb; }
+  dialog { box-sizing: border-box; width: min(900px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); padding: 18px 22px; border: 1px solid #365474; border-radius: 10px; background: #1b2b3d; color: inherit; }
+  dialog::backdrop { background: rgb(8 14 21 / .7); }
+  dialog header { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  h2, h3 { margin: 0; line-height: 1.25; } h2 { font-size: 24px; } h3 { font-size: 17px; }
+  #maps-list { display: flex; gap: 8px; overflow-x: auto; padding: 12px 3px; }
+  #maps-list button { flex: none; width: 104px; padding: 4px; font-size: 13px; line-height: 1.3; }
+  #maps-list button[aria-pressed=true] { background: #ffa51f; color: #14202e; font-weight: 600; }
+  #maps-list img { display: block; width: 96px; height: 72px; object-fit: cover; border-radius: 4px; margin-bottom: 4px; }
+  figure { margin: 0; }
+  #maps-view { width: 100% !important; height: auto !important; max-height: 42dvh; object-fit: contain; cursor: default; border-radius: 6px; background: #0d1620; }
+  #maps-view.placing { max-height: 52dvh; cursor: move; touch-action: none; background: none; }
+  #maps-view:focus-visible { outline: 2px solid #ffa51f; outline-offset: 2px; }
+  #maps-adjust p { margin: 4px 0 10px; font-size: 14px; color: #c3cfdb; }
+  #maps-adjust .row { align-items: center; margin-bottom: 12px; }
+  #maps-adjust label { display: flex; align-items: center; gap: 8px; margin-right: 8px; }
+  #maps-size { width: 170px; accent-color: #ffa51f; }
+  figcaption { font-size: 14px; color: #c3cfdb; margin-top: 4px; }
+  #maps-status { min-height: 1.5em; margin: 6px 0; font-weight: 600; }
+  #maps-status.bad { color: #ffb3a1; }
+  #maps-parts { display: grid; grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); gap: 14px 28px; }
+  #maps-parts p { margin: 4px 0 10px; font-size: 14px; color: #c3cfdb; }
+  .row { display: flex; flex-wrap: wrap; gap: 8px; }
+  .main { background: #ffa51f; color: #14202e; font-weight: 600; } .main:hover { background: #ffb94d; }
+  button:disabled { opacity: .45; cursor: default; }
+  .drop { outline: 2px dashed #ffa51f; outline-offset: 6px; border-radius: 4px; }
+  .note { margin: 16px 0 0; font-size: 13px; color: #a9b8c7; }
+  footer { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; justify-content: center; padding: 6px 12px; font-size: 14px; color: #c3cfdb; }
+  footer a { color: #ffc266; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <canvas id="canvas" tabindex="0" width="1" height="1"></canvas>
+  <div id="cover">
+    <img src="icon.png" width="96" height="96" alt="">
+    <h1>Warmux</h1>
+    <div id="status" role="status">Loading…</div>
+    <progress id="bar" max="1" value="0"></progress>
+    <button id="play" hidden>Play</button>
+    <button id="again" hidden>Reload</button>
+    <button id="edit" hidden>Edit maps</button>
+    <dl id="keys">
+      <dt>← →</dt><dd>Walk</dd>
+      <dt>↑ ↓</dt><dd>Aim</dd>
+      <dt>Space</dt><dd>Fire (hold for more power)</dd>
+      <dt>Enter</dt><dd>Jump (Shift: high, Ctrl: back)</dd>
+      <dt>Right-click or W</dt><dd>Choose a weapon</dd>
+      <dt>Tab</dt><dd>Next character</dd>
+      <dt>Esc</dt><dd>Menu</dd>
+    </dl>
+  </div>
+</div>
+<dialog id="maps" aria-labelledby="maps-title">
+  <header>
+    <h2 id="maps-title">Edit maps</h2>
+    <button id="maps-close">Done</button>
+  </header>
+  <div id="maps-list" role="group" aria-label="Maps"></div>
+  <figure>
+    <canvas id="maps-view" width="960" height="540"></canvas>
+    <figcaption id="maps-name"></figcaption>
+  </figure>
+  <p id="maps-status" role="status"></p>
+  <div id="maps-parts"></div>
+  <section id="maps-adjust" hidden>
+    <h3>Place the ground</h3>
+    <p>Drag to move it. Drag a corner to resize it, or a side to stretch it. What is outside the frame is cut off.<span id="maps-water"> Water covers the blue band.</span></p>
+    <div class="row">
+      <label>Size <input type="range" id="maps-size" min="10" max="400" step="1"></label>
+      <button data-place="fit">Fit</button>
+      <button data-place="wide">Full width</button>
+      <button data-place="stretch">Stretch to map</button>
+      <button data-place="start">Start over</button>
+    </div>
+    <div class="row">
+      <button class="main" id="maps-save">Save ground</button>
+      <button id="maps-cancel">Cancel</button>
+    </div>
+  </section>
+  <p class="note" id="maps-note"></p>
+</dialog>
+<footer>
+  <button id="full">Full screen</button>
+  <a id="source" href="https://github.com/FOSSBOSS/warmux">Source code</a>
+  <a href="COPYING.txt">License: GPL 2</a>
+</footer>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('canvas'), stage = $('stage');
+let gameW = 4, gameH = 3, started = false;
+
+function fit() {
+  const s = Math.min(stage.clientWidth / gameW, stage.clientHeight / gameH);
+  canvas.style.setProperty('--w', Math.floor(gameW * s) + 'px');
+  canvas.style.setProperty('--h', Math.floor(gameH * s) + 'px');
+}
+addEventListener('resize', fit);
+new ResizeObserver(fit).observe(stage);
+
+// Every way the game can stop ends here, so that it never just looks frozen
+let stopped = false, lastError = '';
+function fail(text) {
+  if (stopped) return;
+  stopped = true;
+  Module.SDL2?.audioContext?.suspend();
+  if (document.fullscreenElement) document.exitFullscreen();
+  $('again').hidden = false; $('again').focus();
+  $('status').hidden = false;
+  $('cover').hidden = false; $('bar').hidden = true; $('play').hidden = true; $('keys').hidden = true; $('edit').hidden = true;
+  $('status').textContent = text;
+}
+
+const SAVE = '/save'; // settings, custom teams and replays; kept in this browser
+var Module = {
+  canvas,
+  noInitialRun: true,
+  arguments: [],
+  print: t => console.log(t),
+  printErr(t) {
+    console.warn(t);
+    const m = /^! Error in .*? : (.*)/.exec(t);
+    if (m) lastError = m[1];
+  },
+  onExit(status) {
+    if (status) fail('The game stopped because of an error' + (lastError ? ': ' + lastError : '.'));
+    else fail('The game has ended.');
+  },
+  onVideoMode(w, h) { gameW = w; gameH = h; fit(); },
+  toggleFullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen();
+    else stage.requestFullscreen?.().catch(() => {});
+    canvas.focus();
+  },
+  setStatus(text) {
+    const m = /\((\d+)\/(\d+)\)/.exec(text || '');
+    if (m && +m[2] > 1000) {
+      $('bar').value = m[1] / m[2];
+      $('status').textContent = `Loading… ${(m[1] / 1e6).toFixed(1)} of ${(m[2] / 1e6).toFixed(1)} MB`;
+    }
+  },
+  preRun: [() => {
+    Module.ENV.HOME = SAVE;
+    Module.ENV.XDG_CONFIG_HOME = SAVE + '/config';
+    Module.ENV.XDG_DATA_HOME = SAVE + '/data';
+    Module.FS.mkdir(SAVE);
+    try {
+      Module.FS.mount(Module.IDBFS, { autoPersist: true }, SAVE);
+      Module.addRunDependency('save');
+      Module.FS.syncfs(true, err => {
+        if (err) console.warn('Saved settings are not available', err);
+        Module.removeRunDependency('save');
+      });
+    } catch (e) { console.warn('Saved settings are not available', e); }
+  }],
+  onRuntimeInitialized() {
+    for (const d of ['/config', '/data']) try { Module.FS.mkdir(SAVE + d); } catch (e) {}
+    $('bar').hidden = true; $('status').textContent = 'Loading your maps…';
+    MapEditor.load().then(() => { $('edit').hidden = false; }, e => console.warn('Maps cannot be edited', e)).then(() => {
+      $('status').hidden = true; $('play').hidden = false; $('play').focus();
+    });
+  },
+  onAbort() { fail('The game stopped because of an error.'); },
+};
+
+$('play').onclick = () => {
+  if (started) return;
+  started = true;
+  $('cover').hidden = true;
+  canvas.focus();
+  let args = new URLSearchParams(location.search).getAll('arg');
+  if (!args.length && !Module.FS.analyzePath(SAVE + '/config/wormux/config.xml').exists)
+    args = ['--size', innerWidth >= 1200 && innerHeight >= 700 ? '1280x720' : '1024x600'];
+  Module.callMain(args);
+};
+$('edit').onclick = () => MapEditor.open();
+$('again').onclick = () => location.reload();
+for (const type of ['error', 'unhandledrejection'])
+  addEventListener(type, e => {
+    const err = e.error || e.reason;
+    if (started && (err instanceof WebAssembly.RuntimeError || err instanceof RangeError))
+      fail('The game stopped because of an error (' + err.message.split('\n')[0] + ').');
+  });
+$('full').onclick = () => Module.toggleFullscreen();
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+canvas.addEventListener('mousedown', () => canvas.focus());
+document.addEventListener('visibilitychange', () => {
+  const audio = Module.SDL2?.audioContext;
+  if (audio) document.hidden ? audio.suspend() : audio.resume();
+});
+// On GitHub Pages, link to the repository the page was published from
+if (location.hostname.endsWith('.github.io') && location.pathname.split('/')[1])
+  $('source').href = `https://github.com/${location.hostname.split('.')[0]}/${location.pathname.split('/')[1]}`;
+</script>
+<script src="maps.js"></script>
+<script src="warmux.data.js" onerror="fail('The game files could not be loaded.')"></script>
+<script src="warmux.js" onerror="fail('The game files could not be loaded.')"></script>
+</body>
+</html>
