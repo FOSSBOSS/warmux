@@ -19,7 +19,7 @@ warmux was a worms free opensource clone project.
 ## Origininal Contributors:
  Lami, Haypo, Gentildemon, Lodesi, Kurosu, ZeOlive, FUZxxl, Stryco, Eyerouge, yeKcim,...
 ## Origianl source:
-<a href="../archive">Moved to archive</a>
+<a href="archive">Moved to archive</a>
 
 
 
