@@ -53,6 +53,10 @@
   .note { margin: 16px 0 0; font-size: 13px; color: #a9b8c7; }
   footer { display: flex; flex-wrap: wrap; gap: 4px 18px; align-items: center; justify-content: center; padding: 6px 12px; font-size: 14px; color: #c3cfdb; }
   footer a { color: #ffc266; }
+  footer label { display: flex; align-items: center; gap: 6px; }
+  select { font: inherit; color: inherit; background: #29405a; border: 0; border-radius: 6px; padding: 6px 8px; cursor: pointer; }
+  select:focus-visible { outline: 2px solid #ffa51f; outline-offset: 2px; }
+  #size { font-variant-numeric: tabular-nums; }
 </style>
 </head>
 <body>
@@ -108,6 +112,15 @@
 </dialog>
 <footer>
   <button id="full">Full screen</button>
+  <label>View
+    <select id="view">
+      <option value="fit">Fit my window</option>
+      <option value="closer">Closer</option>
+      <option value="wider">Wider</option>
+      <option value="own" hidden>Set in Options</option>
+    </select>
+  </label>
+  <span id="size"></span>
   <a id="source" href="https://github.com/FOSSBOSS/warmux">Source code</a>
   <a href="COPYING.txt">License: GPL 2</a>
 </footer>
@@ -121,8 +134,60 @@ function fit() {
   canvas.style.setProperty('--w', Math.floor(gameW * s) + 'px');
   canvas.style.setProperty('--h', Math.floor(gameH * s) + 'px');
 }
-addEventListener('resize', fit);
-new ResizeObserver(fit).observe(stage);
+
+/* How large a picture the game draws. Everything in the game has a fixed size
+ * in pixels, so this also decides how large things look, and how much of the
+ * map one sees. "fit", "closer" and "wider" follow the window; "own" is a size
+ * picked in the game, under Options > Graphics. */
+const VIEW = 'warmux-view', ZOOM = { fit: 1, closer: 1.25, wider: .8 };
+let view = 'fit';
+
+function bestSize() {
+  const W = Math.max(stage.clientWidth, 1), H = Math.max(stage.clientHeight, 1);
+  // Up to 1000 high, one pixel in the game is one on the page, which is sharpest.
+  // In a taller window things grow with it, as they would get too small to see.
+  const zoom = (H > 1000 ? H / 900 : 1) * ZOOM[view];
+  let w = W / zoom, h = H / zoom;
+  const small = Math.max(800 / w, 540 / h), big = Math.sqrt(2e6 / (w * h));
+  const k = small > 1 ? small : Math.min(big, 1); // room for the menus; not too much to draw
+  return [w, h].map(n => Math.round(n * k));
+}
+
+function chooseSize() {
+  const size = view === 'own' ? null : bestSize();
+  if (started && size && String(size) !== String(Module.pictureSize)) Module.newPictureSize = true;
+  Module.pictureSize = size; // the game looks at these two (see W12_PageSize)
+  $('view').value = view;
+  $('view').querySelector('[value=own]').hidden = view !== 'own';
+  const game = started ? [gameW, gameH] : size;
+  $('size').textContent = `Window ${stage.clientWidth}×${stage.clientHeight}` + (game ? `, game ${game.join('×')}` : '');
+}
+
+function setView(v) {
+  view = v;
+  try { localStorage.setItem(VIEW, v); } catch (e) {}
+  chooseSize();
+}
+
+// Once the saved settings are there. Before there was a view, the page started
+// the game at one of two sizes: any other size was picked in the options.
+function loadView() {
+  let v = null, saved = null;
+  try { v = localStorage.getItem(VIEW); } catch (e) {}
+  try { saved = /<width>(\d+)<\/width>\s*<height>(\d+)/.exec(Module.FS.readFile(SAVE + '/config/wormux/config.xml', { encoding: 'utf8' })); } catch (e) {}
+  if (!v && saved && !['1280x720', '1024x600'].includes(saved[1] + 'x' + saved[2])) v = 'own';
+  view = v in ZOOM || (v === 'own' && saved) ? v : 'fit';
+  chooseSize();
+}
+
+let resizing;
+function resized() {
+  fit();
+  clearTimeout(resizing);
+  resizing = setTimeout(chooseSize, 300);
+}
+new ResizeObserver(resized).observe(stage);
+$('view').onchange = () => { setView($('view').value); if (started) canvas.focus(); };
 
 // Every way the game can stop ends here, so that it never just looks frozen
 let stopped = false, lastError = '';
@@ -152,7 +217,13 @@ var Module = {
     if (status) fail('The game stopped because of an error' + (lastError ? ': ' + lastError : '.'));
     else fail('The game has ended.');
   },
-  onVideoMode(w, h) { gameW = w; gameH = h; fit(); },
+  onVideoMode(w, h) {
+    const changed = w !== gameW || h !== gameH;
+    gameW = w; gameH = h; fit();
+    // Not the size the page asked for: it was picked in the options
+    if (changed && Module.pictureSize && String([w, h]) !== String(Module.pictureSize)) setView('own');
+    else chooseSize();
+  },
   toggleFullscreen() {
     if (document.fullscreenElement) document.exitFullscreen();
     else stage.requestFullscreen?.().catch(() => {});
@@ -181,6 +252,7 @@ var Module = {
   }],
   onRuntimeInitialized() {
     for (const d of ['/config', '/data']) try { Module.FS.mkdir(SAVE + d); } catch (e) {}
+    loadView();
     $('bar').hidden = true; $('status').textContent = 'Loading your maps…';
     MapEditor.load().then(() => { $('edit').hidden = false; }, e => console.warn('Maps cannot be edited', e)).then(() => {
       $('status').hidden = true; $('play').hidden = false; $('play').focus();
@@ -194,9 +266,9 @@ $('play').onclick = () => {
   started = true;
   $('cover').hidden = true;
   canvas.focus();
-  let args = new URLSearchParams(location.search).getAll('arg');
-  if (!args.length && !Module.FS.analyzePath(SAVE + '/config/wormux/config.xml').exists)
-    args = ['--size', innerWidth >= 1200 && innerHeight >= 700 ? '1280x720' : '1024x600'];
+  const args = new URLSearchParams(location.search).getAll('arg');
+  if (args.includes('--size')) { view = 'own'; Module.pictureSize = null; }
+  if (Module.pictureSize) args.push('--size', Module.pictureSize.join('x'));
   Module.callMain(args);
 };
 $('edit').onclick = () => MapEditor.open();
